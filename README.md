@@ -53,22 +53,6 @@ Travel across ten explorable destinations:
 
 Each destination offers a different environment and opportunities to discover more about our Solar System.
 
-## 🕹️ Additional Game Modes & Activities
-
-There is more to the game than travelling between planets!
-
-### ☄️ Asteroid Dodge
-
-Navigate through asteroid fields, avoid obstacles and test your flying skills.
-
-![Asteroid Dodge](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/asteroid-dodge.jpeg)
-
-### 🏁 Space Races
-
-Take part in racing challenges and compete through space.
-
-![Space Racing](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/racing.jpeg)
-
 ## 🌌 Explore the Universe
 
 ### Solar System Exploration
@@ -92,6 +76,23 @@ Take part in racing challenges and compete through space.
 ### 🚀 Lunar Launch Site
 
 ![Lunar Launch Site](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/lunar-launch-site.jpeg)
+
+## 🕹️ Additional Game Modes & Activities
+
+There is more to the game than travelling between planets!
+
+### ☄️ Asteroid Dodge
+
+Navigate through asteroid fields, avoid obstacles and test your flying skills.
+
+![Asteroid Dodge](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/asteroid-dodge.jpeg)
+
+### 🏁 Space Races
+
+Take part in racing challenges and compete through space.
+
+![Space Racing](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/racing.jpeg)
+
 
 ## 🎓 Educational Purpose
 
