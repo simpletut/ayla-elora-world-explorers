@@ -138,7 +138,7 @@ export default function App() {
         <div className="absolute inset-0 z-50 flex items-center justify-center overflow-hidden bg-[#0a1a36]">
           {/* Soft blurred full-bleed backdrop for non-16:9 screens */}
           <img
-            src="/assets/aistudio/3814537e-1a13-4cd3-8c3d-d172a272c6b0_8e37c111.png"
+            src="https://raw.githubusercontent.com/simpletut/3d-game-assets/main/other/start.png"
             alt=""
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover blur-2xl opacity-75 select-none"
@@ -147,7 +147,7 @@ export default function App() {
           {/* Exact 16:9 cover artwork with aligned clickable Start button hotspot */}
           <div className="relative aspect-video w-full max-w-[100vw] max-h-[100vh] shadow-2xl">
             <img
-              src="/assets/aistudio/3814537e-1a13-4cd3-8c3d-d172a272c6b0_8e37c111.png"
+              src="https://raw.githubusercontent.com/simpletut/3d-game-assets/main/other/start.png"
               alt="Ayla & Elora: World Explorers"
               className="h-full w-full object-fill select-none"
               draggable={false}
