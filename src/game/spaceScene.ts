@@ -1470,7 +1470,7 @@ export class SpaceSceneController {
     this.shipYaw = 0;
     this.shipPitch = 0;
     this.shipRoll = 0;
-    this.throttle = 0.55;
+    this.throttle = 0;
     this.speed = 110;
     this.shipModelContainer.visible = true;
     this.syncShipTransform();
@@ -1643,9 +1643,15 @@ export class SpaceSceneController {
       this.shipPitch = THREE.MathUtils.damp(this.shipPitch, moveY * 0.28, 9, dt);
       this.shipYaw = THREE.MathUtils.damp(this.shipYaw, moveX * 0.14, 9, dt);
 
-      // Start very easy (48 u/s) and climb steadily the longer you survive (max 148 u/s)
-      this.gameSpeed = Math.min(148, 48 + this.gameSurvivalTime * 1.55);
-      this.throttle = THREE.MathUtils.clamp(0.45 + (this.gameSpeed - 48) / 180, 0.45, 0.98);
+      // Gentle base pace for Arrows-only dodging; optional Space (fast) & Space + Shift (full speed) thruster boost
+      const baseSpeed = Math.min(82, 48 + this.gameSurvivalTime * 0.65);
+      const spaceHeld = Boolean(keys['Space']);
+      const shiftHeld = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+      const targetGameSpeed = spaceHeld ? (shiftHeld ? 148 : 102) : baseSpeed;
+      const targetThrottle = spaceHeld ? (shiftHeld ? 1.0 : 0.55) : 0;
+      this.gameSpeed = THREE.MathUtils.damp(this.gameSpeed, targetGameSpeed, 4.5, dt);
+      this.throttle = THREE.MathUtils.damp(this.throttle, targetThrottle, 5.2, dt);
+      if (targetThrottle === 0 && this.throttle < 0.02) this.throttle = 0;
 
       // Update tumbling incoming asteroids & check forgiving hull collisions
       for (let idx = 0; idx < this.asteroids.length; idx++) {
@@ -1732,37 +1738,58 @@ export class SpaceSceneController {
 
     this.syncShipTransform();
 
-    // Keep Saturn V 5 F-1 flames blazing hot behind the rocket during dodge run
-    const flicker = Math.sin(elapsed * 52) * 0.16;
+    // Optional, softer rocket flames (only visible while holding Space or Space + Shift)
+    const power = this.gameModeOver ? 0 : Math.pow(THREE.MathUtils.clamp(this.throttle, 0, 1), 0.8);
+    const flicker = (Math.sin(elapsed * 38) * 0.08 + Math.sin(elapsed * 61) * 0.04) * power;
+    const showFlames = power > 0.02;
     if (this.isSaturnVActive && this.exhaustCones.length > 0) {
-      const outerLen = 1.2 + this.throttle * 1.65 + flicker;
-      const innerLen = 0.9 + this.throttle * 1.35 + flicker * 0.7;
+      const outerLen = Math.max(0.01, power * 1.9 + flicker);
+      const innerLen = Math.max(0.01, power * 1.45 + flicker * 0.7);
+      const spread = 0.52 + power * 0.42;
       for (let i = 0; i < this.exhaustCones.length; i++) {
-        this.exhaustCones[i].scale.set(0.95, outerLen + (i === 0 ? 0.2 : 0), 0.95);
-        (this.exhaustCones[i].material as THREE.MeshBasicMaterial).opacity = this.gameModeOver ? 0.22 : 0.85;
+        const outer = this.exhaustCones[i];
+        outer.visible = showFlames;
+        outer.scale.set(spread, outerLen + (i === 0 ? 0.14 * power : 0), spread);
+        (outer.material as THREE.MeshBasicMaterial).opacity = power * 0.48;
       }
       for (let i = 0; i < this.exhaustInnerCones.length; i++) {
-        this.exhaustInnerCones[i].scale.set(0.85, innerLen, 0.85);
-        (this.exhaustInnerCones[i].material as THREE.MeshBasicMaterial).opacity = this.gameModeOver ? 0.2 : 0.95;
+        const inner = this.exhaustInnerCones[i];
+        inner.visible = showFlames;
+        inner.scale.set(0.46 + power * 0.36, innerLen, 0.46 + power * 0.36);
+        (inner.material as THREE.MeshBasicMaterial).opacity = power * 0.56;
+      }
+    } else {
+      const flameLen = Math.max(0.01, power * 2.1 + flicker);
+      for (const cone of this.exhaustCones) {
+        cone.visible = showFlames;
+        cone.scale.set(0.55 + power * 0.42, flameLen, 0.55 + power * 0.42);
+        (cone.material as THREE.MeshBasicMaterial).opacity = power * 0.5;
       }
     }
 
-    // Stream fiery exhaust particles rearward along -Z
-    if (!this.gameModeOver) {
+    // Stream soft exhaust gas particles rearward along -Z only when thrusters are active
+    if (power > 0.04) {
       const idx = this.exhaustCursor;
       this.exhaustCursor = (this.exhaustCursor + 1) % this.exhaustAges.length;
-      this.exhaustPositions[idx * 3] = this.shipPos.x + (Math.random() - 0.5) * 0.9;
-      this.exhaustPositions[idx * 3 + 1] = this.shipPos.y + (Math.random() - 0.5) * 0.9;
+      this.exhaustPositions[idx * 3] = this.shipPos.x + (Math.random() - 0.5) * 0.75 * power;
+      this.exhaustPositions[idx * 3 + 1] = this.shipPos.y + (Math.random() - 0.5) * 0.75 * power;
       this.exhaustPositions[idx * 3 + 2] = this.shipPos.z + this.exhaustTrailOffset;
       this.exhaustAges[idx] = 0;
     }
+    let liveGas = 0;
     for (let i = 0; i < this.exhaustAges.length; i++) {
+      if (this.exhaustAges[i] > 1.2) continue;
       this.exhaustAges[i] += dt;
-      this.exhaustPositions[i * 3 + 2] -= this.gameSpeed * 0.65 * dt;
-      if (this.exhaustAges[i] > 0.75) {
+      if (this.exhaustAges[i] > 0.65) {
         this.exhaustPositions[i * 3 + 1] = -99999;
+        this.exhaustAges[i] = 1.3;
+      } else {
+        this.exhaustPositions[i * 3 + 2] -= this.gameSpeed * 0.65 * dt;
+        liveGas++;
       }
     }
+    const pMat = this.exhaustPoints.material as THREE.PointsMaterial;
+    pMat.opacity = liveGas > 0 ? Math.min(0.42, 0.1 + power * 0.32) : 0;
     this.exhaustPoints.geometry.attributes.position.needsUpdate = true;
 
     // Punchy trailing chase camera behind Saturn V with smooth impact shake

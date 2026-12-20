@@ -1106,14 +1106,7 @@ export class GameEngine {
     this.audio.update({
       dt,
       mode: this.mode,
-      throttle:
-        this.mode === 'landing'
-          ? 1.0
-          : this.space.gameModeActive
-          ? this.space.gameModeOver
-            ? 0.08
-            : 0.72
-          : this.space.throttle,
+      throttle: this.mode === 'landing' ? 1.0 : this.space.throttle,
       windLevel: this.surface?.world.windLevel ?? 0,
       airless: this.surface?.world.hasBreathingMask ?? false,
       moving: surfaceMoving,
