@@ -59,15 +59,15 @@ Each destination offers a different environment and opportunities to discover mo
 
 ![Solar System Exploration](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/solar-system.jpeg)
 
-### 🚀 Entering Earth's Atmosphere
-
-![Entering Earth's Atmosphere](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/atmospheric-entry.jpeg)
-
 ### 🌍 Exploring Planetary Surfaces
 
 ![Planetary Exploration](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/planetary-exploration.jpeg)
 
 ![Surface Exploration](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/surface-exploration.jpeg)
+
+### 🚀 Entering Earth's Atmosphere
+
+![Entering Earth's Atmosphere](https://raw.githubusercontent.com/simpletut/ayla-elora-world-explorers-3d-game/main/screenshots/atmospheric-entry.jpeg)
 
 ### 🌙 Lunar Exploration
 
