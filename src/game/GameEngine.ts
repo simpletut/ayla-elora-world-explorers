@@ -248,7 +248,9 @@ export class GameEngine {
 
   public dismissStartScreen(): void {
     this.startScreenActive = false;
+    this.visitedPlanets.clear();
     this.audio.unlock();
+    this.emitHud();
   }
 
   public setOrbitSpeed(multiplier: number): void {
@@ -458,8 +460,14 @@ export class GameEngine {
         }
 
         this.surface = surface;
-        this.visitedPlanets.add(planetId);
+        const isFirstVisit = !this.visitedPlanets.has(planetId);
+        if (isFirstVisit) {
+          this.visitedPlanets.add(planetId);
+        }
         this.surfaceReady = true;
+        if (isFirstVisit) {
+          this.emitHud();
+        }
       })
       .catch((err) => {
         console.error('[Landing] Failed to load surface:', err);

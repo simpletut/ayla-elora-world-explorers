@@ -21,6 +21,7 @@ import {
   ChevronRight,
   Lock,
   Eye,
+  Map as MapIcon,
 } from 'lucide-react';
 
 function formatOrdinal(n: number): string {
@@ -37,6 +38,7 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [journeyOpen, setJourneyOpen] = useState(false);
   const [showStartScreen, setShowStartScreen] = useState(true);
 
   useEffect(() => {
@@ -62,6 +64,7 @@ export default function App() {
   };
 
   const handleStartGame = () => {
+    setJourneyOpen(false);
     setShowStartScreen(false);
     engineRef.current?.dismissStartScreen();
   };
@@ -1271,7 +1274,11 @@ export default function App() {
               ) : hud.mode === 'space' ? (
                 hud.spaceGameMode === 'asteroids' ? (
                   <>
-                    <span><strong className="text-white font-mono-num">Arrows / WASD</strong> Dodge Asteroids</span>
+                    <span><strong className="text-white font-mono-num">Arrows / WASD</strong> Dodge</span>
+                    <span className="text-slate-600">·</span>
+                    <span><strong className="text-white font-mono-num">Space</strong> Fast</span>
+                    <span className="text-slate-600">·</span>
+                    <span><strong className="text-white font-mono-num">Shift</strong> Full Speed</span>
                     <span className="text-slate-600">·</span>
                     <span><strong className="text-white font-mono-num">Esc</strong> Exit Game</span>
                   </>
@@ -1357,6 +1364,128 @@ export default function App() {
               )}
             </div>
           </div>
+
+          {/* Bottom-Right In-Game Journey Tracker (session-only planet checklist) */}
+          {hud.mode !== 'landing' &&
+            hud.spaceGameMode === 'none' &&
+            hud.surfaceGameMode === 'none' && (
+              <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
+                {/* Smoothly expanding upward panel */}
+                <div
+                  aria-hidden={!journeyOpen}
+                  className={`w-60 origin-bottom-right overflow-hidden rounded-xl border border-white/15 bg-[rgba(6,11,22,0.94)] shadow-2xl transition-all duration-200 ease-out ${
+                    journeyOpen
+                      ? 'max-h-[340px] opacity-100 translate-y-0 scale-100 pointer-events-auto'
+                      : 'max-h-0 opacity-0 translate-y-2 scale-95 pointer-events-none border-transparent'
+                  }`}
+                >
+                  <div className="p-3">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+                      <span className="font-display text-xs font-semibold tracking-wide text-slate-100">
+                        Journey Tracker
+                      </span>
+                      <span
+                        className={`font-mono-num text-[11px] font-semibold ${
+                          hud.planetsVisited >= hud.planetsTotal
+                            ? 'text-emerald-300'
+                            : 'text-slate-300'
+                        }`}
+                      >
+                        {hud.planetsVisited} / {hud.planetsTotal}
+                      </span>
+                    </div>
+
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800 border border-white/10">
+                      <div
+                        className="h-full bg-emerald-400 transition-all duration-300"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            (hud.planetsVisited / Math.max(1, hud.planetsTotal)) * 100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+
+                    <ul className="hud-scroll mt-2.5 max-h-56 overflow-y-auto space-y-1 pr-1">
+                      {hud.planetList.map((p) => (
+                        <li
+                          key={p.id}
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                            p.visited
+                              ? 'bg-emerald-500/12 border border-emerald-400/25'
+                              : 'bg-white/[0.02] border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 transition-opacity ${
+                                p.visited ? 'opacity-100' : 'opacity-45'
+                              }`}
+                              style={{ backgroundColor: p.accentHex }}
+                            />
+                            <span
+                              className={`truncate transition-colors ${
+                                p.visited
+                                  ? 'text-emerald-100 font-medium'
+                                  : 'text-slate-400'
+                              }`}
+                            >
+                              {p.name}
+                            </span>
+                          </div>
+
+                          <span
+                            aria-label={p.visited ? `${p.name} visited` : `${p.name} not visited`}
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full transition-colors ${
+                              p.visited
+                                ? 'bg-emerald-500 text-slate-950'
+                                : 'border border-slate-600/80 bg-transparent'
+                            }`}
+                          >
+                            {p.visited && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* Compact unobtrusive bottom-right toggle button */}
+                <button
+                  type="button"
+                  onClick={() => setJourneyOpen((prev) => !prev)}
+                  aria-expanded={journeyOpen}
+                  aria-label="Toggle Journey Tracker"
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium shadow-xl transition-colors cursor-pointer ${
+                    journeyOpen
+                      ? 'border-emerald-400/45 bg-[rgba(10,24,28,0.94)] text-emerald-100'
+                      : 'border-white/15 bg-[rgba(8,14,26,0.88)] text-slate-100 hover:bg-[rgba(14,24,44,0.95)]'
+                  }`}
+                >
+                  <MapIcon
+                    className={`w-3.5 h-3.5 ${
+                      hud.planetsVisited >= hud.planetsTotal
+                        ? 'text-emerald-400'
+                        : 'text-sky-400'
+                    }`}
+                  />
+                  <span className="font-display">Journey</span>
+                  <span
+                    className={`font-mono-num text-[11px] ${
+                      hud.planetsVisited > 0 ? 'text-emerald-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {hud.planetsVisited}/{hud.planetsTotal}
+                  </span>
+                  <ChevronUp
+                    className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-200 ${
+                      journeyOpen ? 'rotate-180' : 'rotate-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            )}
         </>
       )}
     </div>
