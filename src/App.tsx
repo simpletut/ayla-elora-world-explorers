@@ -22,6 +22,9 @@ import {
   Lock,
   Eye,
   Map as MapIcon,
+  Mic,
+  MicOff,
+  SkipForward,
 } from 'lucide-react';
 
 function formatOrdinal(n: number): string {
@@ -464,6 +467,36 @@ export default function App() {
                 </>
               )
             )}
+            {hud.narrationPlaying && (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.skipNarration()}
+                aria-label={`Skip ${hud.narrationLabel ?? 'narration'}`}
+                title={`Skip ${hud.narrationLabel ?? 'narration'}`}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-400/45 bg-[rgba(48,32,8,0.88)] px-3 py-2 text-xs font-medium text-amber-100 hover:bg-[rgba(74,48,12,0.95)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <SkipForward className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden sm:inline">Skip</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => engineRef.current?.toggleNarration()}
+              aria-label={hud.narrationEnabled ? 'Mute narration' : 'Unmute narration'}
+              title={hud.narrationEnabled ? 'Mute narration' : 'Unmute narration'}
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                hud.narrationPlaying
+                  ? 'border-emerald-400/50 bg-[rgba(10,32,26,0.9)] text-emerald-100 hover:bg-[rgba(14,44,36,0.95)]'
+                  : 'border-white/12 bg-[rgba(6,11,22,0.82)] text-slate-100 hover:bg-[rgba(15,25,45,0.9)]'
+              }`}
+            >
+              {hud.narrationEnabled ? (
+                <Mic className={`w-3.5 h-3.5 ${hud.narrationPlaying ? 'text-emerald-400' : 'text-sky-400'}`} />
+              ) : (
+                <MicOff className="w-3.5 h-3.5 text-slate-500" />
+              )}
+              <span className="hidden sm:inline">{hud.narrationEnabled ? 'Voice' : 'Voice Off'}</span>
+            </button>
             <button
               type="button"
               onClick={() => engineRef.current?.toggleAudio()}

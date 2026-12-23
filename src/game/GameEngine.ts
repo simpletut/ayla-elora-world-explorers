@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AssetManager } from './assetLoader';
 import { SoundEngine } from './audio';
+import { NarrationManager } from './narration';
 import { SpaceSceneController } from './spaceScene';
 import { SurfaceSceneController } from './surfaceScene';
 import { AtmosphericEntryScene } from './entryScene';
@@ -40,6 +41,7 @@ export class GameEngine {
   private isSoftwareGl: boolean;
   private assets: AssetManager;
   private audio = new SoundEngine();
+  private narration!: NarrationManager;
   private space: SpaceSceneController;
   private entryScene: AtmosphericEntryScene | null = null;
   private surface: SurfaceSceneController | null = null;
@@ -68,6 +70,13 @@ export class GameEngine {
   private landingTouchdownDone = false;
   private rattleTimer = 0;
 
+  // Narration sequence guards (prevent overlaps and duplicate triggers)
+  private introNarrationPlayed = false;
+  private pendingIntroNarration = false;
+  private introNarrationDelay = 0;
+  private landingNarrationFired = false;
+  private pendingBackInSpaceNarration = false;
+
   // Latest HUD cache fields
   private lastNearestPlanet = 'Earth';
   private lastNearestId: PlanetId = 'earth';
@@ -92,6 +101,9 @@ export class GameEngine {
     this.container = container;
     this.onHud = onHud;
     this.isSoftwareGl = detectSoftwareGl();
+    this.narration = new NarrationManager(() => {
+      if (!this.disposed) this.emitHud();
+    });
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
@@ -250,6 +262,12 @@ export class GameEngine {
     this.startScreenActive = false;
     this.visitedPlanets.clear();
     this.audio.unlock();
+    this.narration.unlock();
+    this.narration.preloadAll();
+    if (!this.introNarrationPlayed) {
+      this.pendingIntroNarration = true;
+      this.introNarrationDelay = 0.45;
+    }
     this.emitHud();
   }
 
@@ -302,8 +320,19 @@ export class GameEngine {
 
   public toggleAudio(): void {
     this.audio.unlock();
-    this.audio.toggle();
+    const enabled = this.audio.toggle();
+    this.narration.setExternallyMuted(!enabled);
     this.emitHud();
+  }
+
+  public toggleNarration(): void {
+    this.narration.unlock();
+    this.narration.toggle();
+    this.emitHud();
+  }
+
+  public skipNarration(): void {
+    this.narration.skip();
   }
 
   public boardShip(): void {
@@ -394,6 +423,8 @@ export class GameEngine {
     this.landingStage = 'entry';
     this.surfaceReady = false;
     this.landingTouchdownDone = false;
+    this.landingNarrationFired = false;
+    this.pendingBackInSpaceNarration = false;
     this.sequenceWorld = world;
     this.sequenceTimer = 0;
     this.sequenceDuration = 7.2;
@@ -543,6 +574,7 @@ export class GameEngine {
     this.countdown = null;
     this.sequencePhase = null;
     this.fadeOpacity = 0.85;
+    this.pendingBackInSpaceNarration = true;
     this.emitHud();
   }
 
@@ -789,6 +821,31 @@ export class GameEngine {
       this.fadeOpacity = Math.max(0, this.fadeOpacity - dt * 1.4);
     }
 
+    // Play intro narration once after START and initial Solar System view settle
+    if (
+      this.mode === 'space' &&
+      !this.startScreenActive &&
+      this.pendingIntroNarration &&
+      !this.introNarrationPlayed
+    ) {
+      this.introNarrationDelay -= dt;
+      if (this.introNarrationDelay <= 0) {
+        this.pendingIntroNarration = false;
+        this.introNarrationPlayed = true;
+        this.narration.playIntro();
+      }
+    }
+
+    // Play return-to-space narration after take-off animation & fade curtain finish
+    if (
+      this.mode === 'space' &&
+      this.pendingBackInSpaceNarration &&
+      this.fadeOpacity <= 0.05
+    ) {
+      this.pendingBackInSpaceNarration = false;
+      this.narration.playBackInSpace();
+    }
+
     let rocketIntensity = 0;
     let entryIntensity = 0;
     let surfaceMoving = false;
@@ -997,6 +1054,10 @@ export class GameEngine {
           this.mode = 'surface';
           this.sequencePhase = null;
           this.emitHud();
+          if (!this.landingNarrationFired) {
+            this.landingNarrationFired = true;
+            this.narration.playLanding(world.id);
+          }
         }
       }
     } else if (this.mode === 'surface' && this.surface) {
@@ -1242,6 +1303,9 @@ export class GameEngine {
       fadeOpacity: this.fadeOpacity,
       audioEnabled: this.audio.isEnabled(),
       audioUnlocked: this.audio.isUnlocked(),
+      narrationEnabled: this.narration.isEnabled(),
+      narrationPlaying: this.narration.isPlaying(),
+      narrationLabel: this.narration.getCurrentLabel(),
       planetList,
       discoveryList,
       targetPlanetId: this.targetPlanetId,
@@ -1354,6 +1418,7 @@ export class GameEngine {
     this.surface?.dispose();
     this.assets.disposeLoaders();
     this.audio.dispose();
+    this.narration.dispose();
     this.envMapTexture?.dispose();
     this.composer?.dispose();
     this.renderer.dispose();

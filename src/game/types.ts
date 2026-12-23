@@ -253,6 +253,9 @@ export interface HudSnapshot {
   // Audio
   audioEnabled: boolean;
   audioUnlocked: boolean;
+  narrationEnabled: boolean;
+  narrationPlaying: boolean;
+  narrationLabel: string | null;
 
   // Compass / navigation list
   planetList: HudPlanetInfo[];
