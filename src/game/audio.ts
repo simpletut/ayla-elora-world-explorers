@@ -173,13 +173,15 @@ export class SoundEngine {
     rocketIntensity: number; // 0..1
     entryIntensity: number; // 0..1
     hasCreatures: boolean;
+    tourActive?: boolean;
   }): void {
     if (!this.ctx || !this.unlocked || !this.enabled) return;
     const now = this.ctx.currentTime;
 
-    // Space engine & cockpit hum
+    // Space engine & cockpit hum (silent when idle or during the guided tour)
     if (this.spaceGain && this.engineOsc && this.engineFilter) {
-      const targetSpace = params.mode === 'space' ? 0.14 + params.throttle * 0.24 : 0;
+      const flyingInSpace = params.mode === 'space' && !params.tourActive && params.throttle > 0.01;
+      const targetSpace = flyingInSpace ? params.throttle * 0.34 : 0;
       this.spaceGain.gain.setTargetAtTime(targetSpace, now, 0.15);
       this.engineOsc.frequency.setTargetAtTime(34 + params.throttle * 32, now, 0.12);
       this.engineFilter.frequency.setTargetAtTime(75 + params.throttle * 140, now, 0.12);
@@ -214,8 +216,8 @@ export class SoundEngine {
       this.vehicleOsc.frequency.setTargetAtTime(baseFreq + params.vehicleSpeedRatio * (params.isHover ? 140 : 88), now, 0.08);
     }
 
-    // Subtle space radio beeps
-    if (params.mode === 'space') {
+    // Subtle space radio beeps (paused during guided tour so narration stays clear)
+    if (params.mode === 'space' && !params.tourActive) {
       this.radioBeepTimer -= params.dt;
       if (this.radioBeepTimer <= 0) {
         this.radioBeepTimer = 8 + Math.random() * 14;

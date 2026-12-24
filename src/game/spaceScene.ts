@@ -49,7 +49,156 @@ const _up = new THREE.Vector3();
 const _camGoal = new THREE.Vector3();
 const _camLook = new THREE.Vector3();
 const _tmpVec = new THREE.Vector3();
+const _tmpVec2 = new THREE.Vector3();
+const _tmpVec3 = new THREE.Vector3();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+type TourTargetId = 'overview_intro' | 'sun' | PlanetId | 'vantage';
+
+interface GuidedTourStop {
+  id: TourTargetId;
+  name: string;
+  subtitle: string;
+  duration: number;
+  distMult: number;
+  elevation: number;
+  sweepArc: number;
+  sunSideBias: number;
+}
+
+// ~84s documentary pacing: full Solar System orbit overview (fast -> slow), then Sun, Earth, Moon, Jupiter, Mars, and the rest
+const GUIDED_TOUR_STOPS: GuidedTourStop[] = [
+  {
+    id: 'overview_intro',
+    name: 'Our Solar System',
+    subtitle: 'Watch all the planets orbit around the Sun',
+    duration: 9.0,
+    distMult: 1,
+    elevation: 0.56,
+    sweepArc: 0.34,
+    sunSideBias: 1,
+  },
+  {
+    id: 'sun',
+    name: 'The Sun',
+    subtitle: 'Our glowing star at the center of our solar system',
+    duration: 7.5,
+    distMult: 5.6,
+    elevation: 0.28,
+    sweepArc: 0.5,
+    sunSideBias: 1.0,
+  },
+  {
+    id: 'earth',
+    name: 'Earth',
+    subtitle: 'Our blue ocean home, spinning in space',
+    duration: 7.5,
+    distMult: 4.5,
+    elevation: 0.22,
+    sweepArc: 0.58,
+    sunSideBias: 0.82,
+  },
+  {
+    id: 'moon',
+    name: 'The Moon',
+    subtitle: 'Earth’s rocky neighbor orbiting around us',
+    duration: 6.0,
+    distMult: 4.6,
+    elevation: 0.2,
+    sweepArc: -0.5,
+    sunSideBias: 0.78,
+  },
+  {
+    id: 'jupiter',
+    name: 'Jupiter',
+    subtitle: 'The giant striped planet spinning in deep space',
+    duration: 7.5,
+    distMult: 4.4,
+    elevation: 0.24,
+    sweepArc: -0.56,
+    sunSideBias: 0.78,
+  },
+  {
+    id: 'mars',
+    name: 'Mars',
+    subtitle: 'The dusty red planet',
+    duration: 6.0,
+    distMult: 4.5,
+    elevation: 0.24,
+    sweepArc: 0.56,
+    sunSideBias: 0.76,
+  },
+  {
+    id: 'mercury',
+    name: 'Mercury',
+    subtitle: 'The small rocky planet closest to the Sun',
+    duration: 5.5,
+    distMult: 4.6,
+    elevation: 0.22,
+    sweepArc: 0.56,
+    sunSideBias: 0.76,
+  },
+  {
+    id: 'venus',
+    name: 'Venus',
+    subtitle: 'Wrapped in bright golden clouds',
+    duration: 5.5,
+    distMult: 4.3,
+    elevation: 0.18,
+    sweepArc: -0.52,
+    sunSideBias: 0.78,
+  },
+  {
+    id: 'saturn',
+    name: 'Saturn',
+    subtitle: 'Famous for its bright icy rings',
+    duration: 8.5,
+    distMult: 4.9,
+    elevation: 0.46,
+    sweepArc: 0.62,
+    sunSideBias: 0.8,
+  },
+  {
+    id: 'uranus',
+    name: 'Uranus',
+    subtitle: 'A pale blue ice giant',
+    duration: 5.5,
+    distMult: 4.4,
+    elevation: 0.3,
+    sweepArc: -0.48,
+    sunSideBias: 0.78,
+  },
+  {
+    id: 'neptune',
+    name: 'Neptune',
+    subtitle: 'A deep blue windy world',
+    duration: 5.5,
+    distMult: 4.4,
+    elevation: 0.26,
+    sweepArc: 0.5,
+    sunSideBias: 0.78,
+  },
+  {
+    id: 'pluto',
+    name: 'Pluto',
+    subtitle: 'A tiny icy world far from the Sun',
+    duration: 5.5,
+    distMult: 5.3,
+    elevation: 0.25,
+    sweepArc: -0.45,
+    sunSideBias: 0.76,
+  },
+  {
+    id: 'vantage',
+    name: 'Your Turn!',
+    subtitle: 'Choose a planet and start exploring',
+    duration: 5.0,
+    distMult: 1,
+    elevation: 0.52,
+    sweepArc: 0,
+    sunSideBias: 1,
+  },
+];
 
 function createAtmosphereMaterial(color: number, intensity: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -223,6 +372,15 @@ export class SpaceSceneController {
   private overviewMarkers: Array<{ sprite: THREE.Sprite; planetId: PlanetId }> = [];
   private orbitLines: THREE.Line[] = [];
   private shipMarker: THREE.Sprite | null = null;
+
+  // Opening guided automatic solar-system tour state
+  public tourActive = false;
+  public tourCompleted = false;
+  public tourStopIndex = 0;
+  private tourStopElapsed = 0;
+  private tourCamPos = new THREE.Vector3();
+  private tourLookSmooth = new THREE.Vector3();
+  private readonly tourShowcaseCount = 11; // Sun through Pluto (including Earth & Moon)
 
   private particleTex = createSoftParticleTexture();
   private maxAnisotropy: number;
@@ -909,6 +1067,319 @@ export class SpaceSceneController {
     this.syncShipTransform();
   }
 
+  public getTourHudInfo(): {
+    active: boolean;
+    name: string;
+    subtitle: string;
+    index: number;
+    total: number;
+  } {
+    const stop = GUIDED_TOUR_STOPS[Math.min(this.tourStopIndex, GUIDED_TOUR_STOPS.length - 1)];
+    // Hide numeric index during opening Solar System overview and closing Your Turn card
+    const showcaseIdx =
+      stop.id === 'overview_intro' || stop.id === 'vantage'
+        ? 0
+        : Math.max(1, Math.min(this.tourStopIndex, this.tourShowcaseCount));
+    return {
+      active: this.tourActive,
+      name: stop.name,
+      subtitle: stop.subtitle,
+      index: showcaseIdx,
+      total: this.tourShowcaseCount,
+    };
+  }
+
+  /**
+   * Smoothly ramps orbital speed up during the opening Solar System overview so children
+   * clearly see every planet orbiting the Sun, then slows gently down to inspect each world.
+   */
+  private getTourOrbitMultiplier(): number {
+    const stop = GUIDED_TOUR_STOPS[Math.min(this.tourStopIndex, GUIDED_TOUR_STOPS.length - 1)];
+    if (stop.id !== 'overview_intro') {
+      return 6;
+    }
+    const t = this.tourStopElapsed;
+    const rampUpEnd = 1.8;
+    const slowStart = 6.2;
+    const peakSpeed = 220;
+    const restSpeed = 6;
+    if (t < rampUpEnd) {
+      const u = THREE.MathUtils.clamp(t / rampUpEnd, 0, 1);
+      const ease = u * u * (3 - 2 * u);
+      return THREE.MathUtils.lerp(10, peakSpeed, ease);
+    }
+    if (t < slowStart) {
+      return peakSpeed;
+    }
+    const u = THREE.MathUtils.clamp((t - slowStart) / (stop.duration - slowStart), 0, 1);
+    const ease = u * u * (3 - 2 * u);
+    return THREE.MathUtils.lerp(peakSpeed, restSpeed, ease);
+  }
+
+  /**
+   * Computes smooth continuous documentary camera paths around the Solar System, Sun,
+   * and each planet without cuts or jumps.
+   */
+  private computeGuidedTourPose(
+    stop: GuidedTourStop,
+    progress: number,
+    outCam: THREE.Vector3,
+    outLook: THREE.Vector3
+  ): void {
+    const eased = progress * progress * (3 - 2 * progress); // smoothstep easing
+    const sweep = (eased - 0.5) * stop.sweepArc;
+
+    if (stop.id === 'vantage') {
+      outLook.set(0, 0, 0);
+      outCam.set(0, 838, 1222);
+      return;
+    }
+
+    if (stop.id === 'overview_intro') {
+      // Wide elevated orbit view so every planet orbiting the Sun is clearly visible
+      const angle = sweep;
+      const dist = THREE.MathUtils.lerp(1850, 2480, Math.sin(eased * Math.PI * 0.85));
+      const yHeight = THREE.MathUtils.lerp(1120, 1460, Math.sin(eased * Math.PI * 0.8));
+      outLook.set(0, 0, 0);
+      outCam.set(Math.sin(angle) * dist, yHeight, Math.cos(angle) * dist);
+      return;
+    }
+
+    if (stop.id === 'sun') {
+      const angle = 0.52 + sweep;
+      const dist = SUN_RADIUS * stop.distMult;
+      outLook.set(0, 0, 0);
+      outCam.set(
+        Math.sin(angle) * dist,
+        dist * stop.elevation,
+        Math.cos(angle) * dist
+      );
+      return;
+    }
+
+    const node = this.planets.get(stop.id);
+    if (!node) {
+      outLook.set(0, 0, 0);
+      outCam.set(0, 838, 1222);
+      return;
+    }
+
+    // For the Moon close-up, frame from the sunlit side slightly away from Earth so Earth never blocks the shot
+    if (stop.id === 'moon') {
+      const earth = this.planets.get('earth');
+      _tmpVec.copy(node.worldPos).negate();
+      if (_tmpVec.lengthSq() < 0.01) _tmpVec.set(0, 0, 1);
+      _tmpVec.normalize(); // moon -> sun
+
+      if (earth) {
+        _tmpVec2.subVectors(node.worldPos, earth.worldPos);
+        if (_tmpVec2.lengthSq() > 0.01) {
+          _tmpVec2.normalize();
+          _tmpVec.multiplyScalar(0.7).addScaledVector(_tmpVec2, 0.55).normalize();
+        }
+      }
+      const baseYaw = Math.atan2(_tmpVec.x, _tmpVec.z) + sweep;
+      const dist = Math.max(node.def.radius * stop.distMult, 28);
+      outLook.copy(node.worldPos);
+      outCam.set(
+        node.worldPos.x + Math.sin(baseYaw) * dist,
+        node.worldPos.y + dist * stop.elevation,
+        node.worldPos.z + Math.cos(baseYaw) * dist
+      );
+      return;
+    }
+
+    _tmpVec.copy(node.worldPos).negate();
+    if (_tmpVec.lengthSq() < 0.01) _tmpVec.set(0, 0, 1);
+    _tmpVec.normalize(); // planet -> sun
+
+    const baseYaw = Math.atan2(_tmpVec.x, _tmpVec.z) + 0.42 * (1 - stop.sunSideBias * 0.35) + sweep;
+    const dist = Math.max(node.def.radius * stop.distMult, node.def.radius + 30);
+    outLook.copy(node.worldPos);
+    outCam.set(
+      node.worldPos.x + Math.sin(baseYaw) * dist,
+      node.worldPos.y + dist * stop.elevation,
+      node.worldPos.z + Math.cos(baseYaw) * dist
+    );
+  }
+
+  /**
+   * Begins the guided tour directly from the camera's exact current vantage pose
+   * with the rocket hidden so children enjoy an unobstructed documentary view.
+   */
+  public startGuidedTour(camera: THREE.PerspectiveCamera): void {
+    if (this.tourCompleted) return;
+    this.tourActive = true;
+    this.overviewMode = false;
+    this.tourStopIndex = 0;
+    this.tourStopElapsed = 0;
+    this.camYawOffset = 0;
+    this.camPitchOffset = 0;
+    this.speed = 0;
+    this.throttle = 0;
+    this.tourCamPos.copy(camera.position);
+
+    // Start look target right along the opening camera line of sight (zero snap!)
+    _forward.set(0, 0, 1).applyQuaternion(this.shipGroup.quaternion);
+    this.tourLookSmooth.copy(this.shipPos).addScaledVector(_forward, 26);
+
+    // Hide rocket & exhaust completely during the tour
+    this.shipGroup.visible = false;
+    this.exhaustPoints.visible = false;
+    for (const c of this.exhaustCones) c.visible = false;
+    for (const c of this.exhaustInnerCones) c.visible = false;
+  }
+
+  /**
+   * Reveals the rocket and hands control smoothly back to the player.
+   * On early takeover, spawns the rocket cleanly ahead of the camera (safely clear of planets/Sun).
+   */
+  public endGuidedTour(completedNaturally = false, camera?: THREE.PerspectiveCamera): void {
+    if (!this.tourActive && this.tourCompleted) return;
+    this.tourActive = false;
+    this.tourCompleted = true;
+    this.camYawOffset = 0;
+    this.camPitchOffset = 0;
+    this.shipGroup.visible = true;
+    this.exhaustPoints.visible = true;
+
+    if (completedNaturally || !camera) {
+      this.placeShipAtSolarVantage();
+      return;
+    }
+
+    // Place the rocket neatly ahead of the current camera view so takeover feels immediate & natural
+    _forward.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+    _up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    this.shipPos
+      .copy(camera.position)
+      .addScaledVector(_forward, this.camDistance)
+      .addScaledVector(_up, -8.5);
+
+    // Keep ship safely clear of the Sun and every planet
+    const sunClear = SUN_RADIUS + 34;
+    if (this.shipPos.length() < sunClear) {
+      this.shipPos.setLength(sunClear);
+    }
+    this.planets.forEach((node) => {
+      const distCenter = this.shipPos.distanceTo(node.worldPos);
+      const minClear = node.def.radius + 20;
+      if (distCenter < minClear) {
+        _tmpVec.subVectors(this.shipPos, node.worldPos).normalize();
+        this.shipPos.copy(node.worldPos).addScaledVector(_tmpVec, minClear);
+      }
+    });
+
+    this.shipYaw = Math.atan2(_forward.x, _forward.z);
+    this.shipPitch = Math.asin(THREE.MathUtils.clamp(_forward.y, -0.82, 0.82));
+    this.shipRoll = 0;
+    this.speed = this.maxSpeed * 0.2;
+    this.throttle = 0.2;
+    this.syncShipTransform();
+  }
+
+  private stepGuidedTour(dt: number, camera: THREE.PerspectiveCamera): void {
+    const stop = GUIDED_TOUR_STOPS[this.tourStopIndex];
+    this.tourStopElapsed += dt;
+    const stopT = Math.min(1, this.tourStopElapsed / stop.duration);
+
+    this.computeGuidedTourPose(stop, stopT, _camGoal, _camLook);
+
+    // Gentle Steadicam camera tracking: ultra-smooth glide from current view with zero cuts
+    const camLambda = stop.id === 'overview_intro' ? 1.15 : stop.id === 'vantage' ? 1.3 : 1.45;
+    const lookLambda = stop.id === 'overview_intro' ? 1.4 : stop.id === 'vantage' ? 1.55 : 1.9;
+
+    this.tourCamPos.x = THREE.MathUtils.damp(this.tourCamPos.x, _camGoal.x, camLambda, dt);
+    this.tourCamPos.y = THREE.MathUtils.damp(this.tourCamPos.y, _camGoal.y, camLambda, dt);
+    this.tourCamPos.z = THREE.MathUtils.damp(this.tourCamPos.z, _camGoal.z, camLambda, dt);
+
+    this.tourLookSmooth.x = THREE.MathUtils.damp(this.tourLookSmooth.x, _camLook.x, lookLambda, dt);
+    this.tourLookSmooth.y = THREE.MathUtils.damp(this.tourLookSmooth.y, _camLook.y, lookLambda, dt);
+    this.tourLookSmooth.z = THREE.MathUtils.damp(this.tourLookSmooth.z, _camLook.z, lookLambda, dt);
+
+    camera.position.copy(this.tourCamPos);
+    camera.lookAt(this.tourLookSmooth);
+
+    const targetFov = stop.id === 'overview_intro' ? 56 : stop.id === 'vantage' ? 58 : 54;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 1.8, dt);
+      camera.updateProjectionMatrix();
+    }
+
+    if (this.targetLine) this.targetLine.visible = false;
+    if (this.scene.fog) this.scene.fog = null;
+
+    if (this.tourStopElapsed >= stop.duration) {
+      if (this.tourStopIndex < GUIDED_TOUR_STOPS.length - 1) {
+        this.tourStopIndex++;
+        this.tourStopElapsed = 0;
+      } else {
+        this.endGuidedTour(true);
+      }
+    }
+  }
+
+  private updateShipExhaust(dt: number, elapsed: number, power: number): void {
+    const flicker = (Math.sin(elapsed * 34) * 0.1 + Math.sin(elapsed * 59) * 0.05) * power;
+    if (this.isSaturnVActive && this.exhaustCones.length > 0) {
+      const outerLen = Math.max(0.01, power * 2.55 + flicker);
+      const innerLen = Math.max(0.01, power * 1.95 + flicker * 0.75);
+      const spread = 0.55 + power * 0.6;
+      for (let i = 0; i < this.exhaustCones.length; i++) {
+        const outer = this.exhaustCones[i];
+        outer.visible = power > 0.015;
+        outer.scale.set(spread, outerLen + (i === 0 ? 0.14 * power : 0), spread);
+        (outer.material as THREE.MeshBasicMaterial).opacity = power * 0.88;
+      }
+      for (let i = 0; i < this.exhaustInnerCones.length; i++) {
+        const inner = this.exhaustInnerCones[i];
+        inner.visible = power > 0.015;
+        inner.scale.set(0.5 + power * 0.52, innerLen + (i === 0 ? 0.1 * power : 0), 0.5 + power * 0.52);
+        (inner.material as THREE.MeshBasicMaterial).opacity = power * 0.96;
+      }
+    } else {
+      const flameLen = Math.max(0.01, power * 3.1 + flicker);
+      for (const cone of this.exhaustCones) {
+        cone.visible = power > 0.015;
+        cone.scale.set(0.55 + power * 0.65, flameLen, 0.55 + power * 0.65);
+        (cone.material as THREE.MeshBasicMaterial).opacity = power * 0.92;
+      }
+    }
+
+    // Stream fiery exhaust particles rearward with real velocity so they never freeze when slowing down
+    if (power > 0.04 && !this.overviewMode) {
+      const idx = this.exhaustCursor;
+      this.exhaustCursor = (this.exhaustCursor + 1) % this.exhaustAges.length;
+      _tmpVec.copy(this.shipPos).addScaledVector(_forward, this.exhaustTrailOffset);
+      this.exhaustPositions[idx * 3] = _tmpVec.x + (Math.random() - 0.5) * 0.85 * power;
+      this.exhaustPositions[idx * 3 + 1] = _tmpVec.y + (Math.random() - 0.5) * 0.85 * power;
+      this.exhaustPositions[idx * 3 + 2] = _tmpVec.z + (Math.random() - 0.5) * 0.85 * power;
+      const jetSpd = 26 + power * 58;
+      this.exhaustVelocities[idx * 3] = -_forward.x * jetSpd + (Math.random() - 0.5) * 8;
+      this.exhaustVelocities[idx * 3 + 1] = -_forward.y * jetSpd + (Math.random() - 0.5) * 8;
+      this.exhaustVelocities[idx * 3 + 2] = -_forward.z * jetSpd + (Math.random() - 0.5) * 8;
+      this.exhaustAges[idx] = 0;
+    }
+    const maxLife = 0.45 + power * 0.42;
+    let liveParticles = 0;
+    for (let i = 0; i < this.exhaustAges.length; i++) {
+      if (this.exhaustAges[i] > 1.2) continue;
+      this.exhaustAges[i] += dt;
+      if (this.exhaustAges[i] > maxLife) {
+        this.exhaustPositions[i * 3 + 1] = -99999;
+        this.exhaustAges[i] = 1.3;
+      } else {
+        this.exhaustPositions[i * 3] += this.exhaustVelocities[i * 3] * dt;
+        this.exhaustPositions[i * 3 + 1] += this.exhaustVelocities[i * 3 + 1] * dt;
+        this.exhaustPositions[i * 3 + 2] += this.exhaustVelocities[i * 3 + 2] * dt;
+        liveParticles++;
+      }
+    }
+    const pMat = this.exhaustPoints.material as THREE.PointsMaterial;
+    pMat.opacity = liveParticles > 0 ? Math.min(0.78, 0.22 + power * 0.56) : 0;
+    this.exhaustPoints.geometry.attributes.position.needsUpdate = true;
+  }
+
   public updateOrbitPositions(dt: number, realDt = dt): void {
     // Primary planets first
     this.planets.forEach((node) => {
@@ -994,9 +1465,13 @@ export class SpaceSceneController {
     this.sunCoronaMat.uniforms.uTime.value = elapsed;
     this.sunMesh.rotation.y += 0.015 * dt;
 
-    // Adjustable orbital time speed in Orbit View AND normal space flight so kids can watch planets orbit the Sun!
+    // During the tour, speed up orbits on the opening Solar System overview then slow down smoothly
     const inSpaceGamePre = this.games.isActive();
-    const orbitDt = inSpaceGamePre ? dt : dt * this.orbitSpeedMultiplier;
+    const orbitDt = inSpaceGamePre
+      ? dt
+      : this.tourActive
+      ? dt * this.getTourOrbitMultiplier()
+      : dt * this.orbitSpeedMultiplier;
     this.updateOrbitPositions(orbitDt, dt);
 
     // Toggle overview marker sprites & orbit ring opacity
@@ -1006,9 +1481,26 @@ export class SpaceSceneController {
     if (this.shipMarker) {
       this.shipMarker.visible = this.overviewMode;
     }
+    const isTourOverview =
+      this.tourActive && GUIDED_TOUR_STOPS[this.tourStopIndex]?.id === 'overview_intro';
     for (const line of this.orbitLines) {
       const lm = line.material as THREE.LineBasicMaterial;
-      lm.opacity = THREE.MathUtils.damp(lm.opacity, this.overviewMode ? 0.42 : 0.16, 4.5, dt);
+      const lineOpacity =
+        this.overviewMode || isTourOverview ? 0.44 : this.tourActive ? 0.22 : 0.16;
+      lm.opacity = THREE.MathUtils.damp(lm.opacity, lineOpacity, 4.0, dt);
+    }
+
+    // Guided automatic solar-system fly-through (rocket hidden, never lands, never snaps!)
+    if (this.tourActive) {
+      this.stepGuidedTour(dt, camera);
+      const earthNode = this.planets.get('earth')!;
+      return {
+        nearestPlanet: earthNode,
+        nearestDistance: this.shipPos.distanceTo(earthNode.worldPos),
+        canLand: false,
+        approachFactor: 0,
+        hitPlanet: null,
+      };
     }
 
     const inSpaceGame = this.games.isActive();
@@ -1083,64 +1575,7 @@ export class SpaceSceneController {
 
     // Update exhaust cones & particle trail with smooth throttle ramping (no hard snap or frozen embers!)
     const power = this.overviewMode ? 0 : Math.pow(THREE.MathUtils.clamp(this.throttle, 0, 1), 0.72);
-    const flicker = (Math.sin(elapsed * 34) * 0.1 + Math.sin(elapsed * 59) * 0.05) * power;
-    if (this.isSaturnVActive && this.exhaustCones.length > 0) {
-      const outerLen = Math.max(0.01, power * 2.55 + flicker);
-      const innerLen = Math.max(0.01, power * 1.95 + flicker * 0.75);
-      const spread = 0.55 + power * 0.6;
-      for (let i = 0; i < this.exhaustCones.length; i++) {
-        const outer = this.exhaustCones[i];
-        outer.visible = power > 0.015;
-        outer.scale.set(spread, outerLen + (i === 0 ? 0.14 * power : 0), spread);
-        (outer.material as THREE.MeshBasicMaterial).opacity = power * 0.88;
-      }
-      for (let i = 0; i < this.exhaustInnerCones.length; i++) {
-        const inner = this.exhaustInnerCones[i];
-        inner.visible = power > 0.015;
-        inner.scale.set(0.5 + power * 0.52, innerLen + (i === 0 ? 0.1 * power : 0), 0.5 + power * 0.52);
-        (inner.material as THREE.MeshBasicMaterial).opacity = power * 0.96;
-      }
-    } else {
-      const flameLen = Math.max(0.01, power * 3.1 + flicker);
-      for (const cone of this.exhaustCones) {
-        cone.visible = power > 0.015;
-        cone.scale.set(0.55 + power * 0.65, flameLen, 0.55 + power * 0.65);
-        (cone.material as THREE.MeshBasicMaterial).opacity = power * 0.92;
-      }
-    }
-
-    // Stream fiery exhaust particles rearward with real velocity so they never freeze when slowing down
-    if (power > 0.04 && !this.overviewMode) {
-      const idx = this.exhaustCursor;
-      this.exhaustCursor = (this.exhaustCursor + 1) % this.exhaustAges.length;
-      _tmpVec.copy(this.shipPos).addScaledVector(_forward, this.exhaustTrailOffset);
-      this.exhaustPositions[idx * 3] = _tmpVec.x + (Math.random() - 0.5) * 0.85 * power;
-      this.exhaustPositions[idx * 3 + 1] = _tmpVec.y + (Math.random() - 0.5) * 0.85 * power;
-      this.exhaustPositions[idx * 3 + 2] = _tmpVec.z + (Math.random() - 0.5) * 0.85 * power;
-      const jetSpd = 26 + power * 58;
-      this.exhaustVelocities[idx * 3] = -_forward.x * jetSpd + (Math.random() - 0.5) * 8;
-      this.exhaustVelocities[idx * 3 + 1] = -_forward.y * jetSpd + (Math.random() - 0.5) * 8;
-      this.exhaustVelocities[idx * 3 + 2] = -_forward.z * jetSpd + (Math.random() - 0.5) * 8;
-      this.exhaustAges[idx] = 0;
-    }
-    const maxLife = 0.45 + power * 0.42;
-    let liveParticles = 0;
-    for (let i = 0; i < this.exhaustAges.length; i++) {
-      if (this.exhaustAges[i] > 1.2) continue;
-      this.exhaustAges[i] += dt;
-      if (this.exhaustAges[i] > maxLife) {
-        this.exhaustPositions[i * 3 + 1] = -99999;
-        this.exhaustAges[i] = 1.3;
-      } else {
-        this.exhaustPositions[i * 3] += this.exhaustVelocities[i * 3] * dt;
-        this.exhaustPositions[i * 3 + 1] += this.exhaustVelocities[i * 3 + 1] * dt;
-        this.exhaustPositions[i * 3 + 2] += this.exhaustVelocities[i * 3 + 2] * dt;
-        liveParticles++;
-      }
-    }
-    const pMat = this.exhaustPoints.material as THREE.PointsMaterial;
-    pMat.opacity = liveParticles > 0 ? Math.min(0.78, 0.22 + power * 0.56) : 0;
-    this.exhaustPoints.geometry.attributes.position.needsUpdate = true;
+    this.updateShipExhaust(dt, elapsed, power);
 
     // Check spacecraft discoveries
     for (const d of this.discoveries) {

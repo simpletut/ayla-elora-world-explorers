@@ -265,6 +265,11 @@ export interface HudSnapshot {
   freeLook: boolean;
   orbitSpeedMultiplier: number;
   spaceLabels: SpacePlanetLabel[];
+  tourActive: boolean;
+  tourStopName: string;
+  tourStopSubtitle: string;
+  tourStopIndex: number;
+  tourStopTotal: number;
 
   // Asteroid Dodge Game Mode (optional space mini-game)
   gameModeActive: boolean;

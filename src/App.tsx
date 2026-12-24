@@ -262,15 +262,17 @@ export default function App() {
                       : hud.inVehicle
                       ? `Driving ${hud.vehicleName}`
                       : hud.currentWorld.subtitle
+                    : hud.tourActive
+                    ? 'Guided Tour'
                     : hud.gameModeActive
                     ? 'Asteroid Dodge'
                     : `Near ${hud.nearestPlanet}`}
                 </div>
               </div>
 
-              <div className="h-7 w-px bg-white/12" />
+              {!hud.tourActive && <div className="h-7 w-px bg-white/12" />}
 
-              {hud.mode === 'space' ? (
+              {hud.tourActive ? null : hud.mode === 'space' ? (
                 <div className="flex items-center gap-4 font-mono-num text-xs">
                   <div>
                     <span className="text-slate-400 mr-1.5">Speed</span>
@@ -321,7 +323,7 @@ export default function App() {
 
           {/* Top-Right Compact Controls (Game Mode, Orbit View, Solar Map & Audio) */}
           <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-            {hud.mode === 'space' && (
+            {hud.mode === 'space' && !hud.tourActive && (
               hud.spaceGameMode !== 'none' ? (
                 <button
                   type="button"
@@ -513,7 +515,7 @@ export default function App() {
           </div>
 
           {/* Expandable Solar System Map Drawer (Space only) */}
-          {hud.mode === 'space' && hud.spaceGameMode === 'none' && navOpen && (
+          {hud.mode === 'space' && !hud.tourActive && hud.spaceGameMode === 'none' && navOpen && (
             <div className="absolute top-16 right-4 z-20 w-72 rounded-xl border border-white/15 bg-[rgba(6,11,22,0.94)] p-3 shadow-2xl">
               <div className="flex items-center justify-between px-1 pb-2 border-b border-white/10">
                 <span className="font-display text-xs font-semibold tracking-wider text-slate-200">
@@ -1109,7 +1111,7 @@ export default function App() {
           )}
 
           {/* Orbit Speed Controls (visible in both Orbit View and regular Space Flight!) */}
-          {hud.mode === 'space' && hud.spaceGameMode === 'none' && (
+          {hud.mode === 'space' && !hud.tourActive && hud.spaceGameMode === 'none' && (
             <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-lg border border-white/15 bg-[rgba(6,11,22,0.88)] p-1 shadow-lg">
               <span className="flex items-center gap-1.5 px-2.5 text-[11px] font-medium text-slate-300 whitespace-nowrap">
                 <FastForward className="w-3.5 h-3.5 text-sky-400" />
@@ -1192,7 +1194,7 @@ export default function App() {
           )}
 
           {/* Rocket Power Bar (Bottom-Left Corner when flying in space!) */}
-          {hud.mode === 'space' && !hud.solarOverview && hud.spaceGameMode !== 'asteroids' && (
+          {hud.mode === 'space' && !hud.solarOverview && !hud.tourActive && hud.spaceGameMode !== 'asteroids' && (
             <div className="pointer-events-none absolute bottom-4 left-4 z-20 flex flex-col gap-2 rounded-xl border border-white/15 bg-[rgba(8,14,26,0.9)] px-3.5 py-2.5 shadow-xl min-w-[204px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -1295,6 +1297,27 @@ export default function App() {
             </div>
           )}
 
+          {/* Guided Tour Documentary Caption (bottom-center above control hint) */}
+          {hud.mode === 'space' && hud.tourActive && (
+            <div className="pointer-events-none absolute bottom-16 left-1/2 -translate-x-1/2 z-20 max-w-[78vw]">
+              <div className="flex flex-col items-center gap-0.5 rounded-2xl border border-sky-400/35 bg-[rgba(6,11,22,0.86)] px-6 py-2.5 text-center shadow-2xl">
+                <div className="flex items-center gap-2.5">
+                  <span className="font-display text-lg font-bold tracking-wide text-white leading-tight">
+                    {hud.tourStopName}
+                  </span>
+                  {hud.tourStopIndex > 0 && (
+                    <span className="font-mono-num text-[11px] font-medium text-sky-300/90">
+                      {hud.tourStopIndex}/{hud.tourStopTotal}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs text-slate-300">
+                  {hud.tourStopSubtitle}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Always-visible minimal bottom controls hint */}
           <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-10 max-w-[94vw]">
             <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 rounded-lg border border-white/10 bg-[rgba(6,11,22,0.72)] px-4 py-1.5 text-[11px] text-slate-300 whitespace-nowrap">
@@ -1305,7 +1328,21 @@ export default function App() {
                   <span className="text-slate-300">Automatic Descent</span>
                 </>
               ) : hud.mode === 'space' ? (
-                hud.spaceGameMode === 'asteroids' ? (
+                hud.tourActive ? (
+                  <>
+                    <span className="text-sky-300 font-medium">Guided Solar System Tour</span>
+                    <span className="text-slate-600">·</span>
+                    <span>Press <strong className="text-white font-mono-num">Space</strong> or <strong className="text-white font-mono-num">Arrows</strong> to Fly</span>
+                    <span className="text-slate-600">·</span>
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.skipGuidedTour()}
+                      className="pointer-events-auto rounded border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-medium text-sky-100 hover:bg-sky-500/35 transition-colors cursor-pointer"
+                    >
+                      Skip Tour
+                    </button>
+                  </>
+                ) : hud.spaceGameMode === 'asteroids' ? (
                   <>
                     <span><strong className="text-white font-mono-num">Arrows / WASD</strong> Dodge</span>
                     <span className="text-slate-600">·</span>
@@ -1400,6 +1437,7 @@ export default function App() {
 
           {/* Bottom-Right In-Game Journey Tracker (session-only planet checklist) */}
           {hud.mode !== 'landing' &&
+            !hud.tourActive &&
             hud.spaceGameMode === 'none' &&
             hud.surfaceGameMode === 'none' && (
               <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">

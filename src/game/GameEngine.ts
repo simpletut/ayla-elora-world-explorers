@@ -76,6 +76,7 @@ export class GameEngine {
   private introNarrationDelay = 0;
   private landingNarrationFired = false;
   private pendingBackInSpaceNarration = false;
+  private pendingGuidedTourStart = false;
 
   // Latest HUD cache fields
   private lastNearestPlanet = 'Earth';
@@ -195,15 +196,31 @@ export class GameEngine {
       .addScaledVector(fwd, -this.space.camDistance)
       .addScaledVector(up, 8.5);
     this.camera.lookAt(this.space.shipPos.clone().addScaledVector(fwd, 26));
+    if (this.pendingGuidedTourStart && !this.startScreenActive) {
+      this.pendingGuidedTourStart = false;
+      this.space.startGuidedTour(this.camera);
+    }
     this.clock.getDelta();
     this.emitHud();
 
     this.tick();
   }
 
+  private endGuidedTour(): void {
+    if (!this.space.tourActive) return;
+    this.space.endGuidedTour(false, this.camera);
+    this.dragLookActive = false;
+    this.emitHud();
+  }
+
+  public skipGuidedTour(): void {
+    this.endGuidedTour();
+  }
+
   public toggleSolarOverview(): void {
     if (this.mode !== 'space' || this.space.getActiveSpaceGameMode() !== 'none') return;
     this.audio.unlock();
+    this.endGuidedTour();
     this.space.overviewMode = !this.space.overviewMode;
     this.audio.playRadioBeep(false);
     this.emitHud();
@@ -212,6 +229,7 @@ export class GameEngine {
   public toggleGameMode(): void {
     if (this.mode !== 'space') return;
     this.audio.unlock();
+    this.endGuidedTour();
     if (this.space.gameModeActive) {
       this.space.stopAsteroidGame();
       this.audio.playRadioBeep(false);
@@ -234,6 +252,7 @@ export class GameEngine {
   public startSpaceHoopTour(): void {
     if (this.mode !== 'space') return;
     this.audio.unlock();
+    this.endGuidedTour();
     this.space.startHoopTour();
     this.dragLookActive = false;
     this.audio.playRadioBeep(true);
@@ -243,6 +262,7 @@ export class GameEngine {
   public startSpaceRace(): void {
     if (this.mode !== 'space') return;
     this.audio.unlock();
+    this.endGuidedTour();
     this.space.startSpaceRace();
     this.dragLookActive = false;
     this.audio.playCountdownBeep(false);
@@ -264,6 +284,11 @@ export class GameEngine {
     this.audio.unlock();
     this.narration.unlock();
     this.narration.preloadAll();
+    if (this.mode === 'space') {
+      this.space.startGuidedTour(this.camera);
+    } else if (!this.space.tourCompleted) {
+      this.pendingGuidedTourStart = true;
+    }
     if (!this.introNarrationPlayed) {
       this.pendingIntroNarration = true;
       this.introNarrationDelay = 0.45;
@@ -305,6 +330,7 @@ export class GameEngine {
   }
 
   public setTargetPlanet(id: PlanetId | null): void {
+    this.endGuidedTour();
     this.targetPlanetId = id;
     this.emitHud();
   }
@@ -312,6 +338,7 @@ export class GameEngine {
   public warpToPlanet(id: PlanetId): void {
     if (this.mode !== 'space' || this.space.getActiveSpaceGameMode() !== 'none') return;
     this.audio.unlock();
+    this.endGuidedTour();
     this.space.warpToPlanet(id);
     this.targetPlanetId = id;
     this.audio.playRadioBeep(true);
@@ -608,6 +635,21 @@ export class GameEngine {
       return;
     }
 
+    // First keyboard press immediately ends the opening guided tour and falls through
+    // so Space / Arrow keys take effect on that very same press (never interrupting intro.mp3).
+    const isModifierOnly =
+      e.code === 'ShiftLeft' ||
+      e.code === 'ShiftRight' ||
+      e.code === 'ControlLeft' ||
+      e.code === 'ControlRight' ||
+      e.code === 'AltLeft' ||
+      e.code === 'AltRight' ||
+      e.code === 'MetaLeft' ||
+      e.code === 'MetaRight';
+    if (this.mode === 'space' && this.space.tourActive && !isModifierOnly) {
+      this.endGuidedTour();
+    }
+
     if (!wasDown) {
       if (e.code === 'Space') {
         if (this.mode === 'space') {
@@ -666,7 +708,7 @@ export class GameEngine {
   private handlePointerMove = (e: PointerEvent): void => {
     if (this.startScreenActive) return;
     if (this.mode === 'landing' || this.mode === 'takeoff') return;
-    if (this.mode === 'space' && this.space.getActiveSpaceGameMode() !== 'none') return;
+    if (this.mode === 'space' && (this.space.tourActive || this.space.getActiveSpaceGameMode() !== 'none')) return;
     if (this.mode === 'surface' && this.surface?.games.isActive()) return;
     const dx = e.clientX - this.lastPointerX;
     const dy = e.clientY - this.lastPointerY;
@@ -1187,6 +1229,7 @@ export class GameEngine {
       rocketIntensity,
       entryIntensity,
       hasCreatures: !!this.surface && !this.surface.world.hasBreathingMask,
+      tourActive: this.space.tourActive,
     });
 
     // Throttled HUD emission (~12 Hz normally, ~38 Hz while tracking a live target reticle or hit flash)
@@ -1258,7 +1301,7 @@ export class GameEngine {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const spaceLabels =
-      this.mode === 'space' && !this.space.gameModeActive
+      this.mode === 'space' && !this.space.gameModeActive && !this.space.tourActive
         ? this.space.getScreenLabels(
             this.camera,
             w,
@@ -1269,6 +1312,7 @@ export class GameEngine {
             this.targetPlanetId
           )
         : [];
+    const tourHud = this.space.getTourHudInfo();
 
     this.onHud({
       mode: this.mode,
@@ -1313,6 +1357,11 @@ export class GameEngine {
       freeLook: this.freeLookEnabled,
       orbitSpeedMultiplier: this.space.orbitSpeedMultiplier,
       spaceLabels,
+      tourActive: tourHud.active,
+      tourStopName: tourHud.name,
+      tourStopSubtitle: tourHud.subtitle,
+      tourStopIndex: tourHud.index,
+      tourStopTotal: tourHud.total,
       gameModeActive: this.space.gameModeActive,
       gameModeOver: this.space.gameModeOver,
       gameModeLives: this.space.gameLives,
